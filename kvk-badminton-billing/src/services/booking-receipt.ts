@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { autoTable } from "jspdf-autotable";
+import type { CashierPricing } from "./special-bookings-api";
 
 export type ReceiptSlot = {
   bookingNumber: string;
@@ -8,6 +8,7 @@ export type ReceiptSlot = {
   slotStartTime: string;
   slotEndTime: string;
   bookingAmount: number;
+  notes?: string | null;
 };
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", {
@@ -20,78 +21,143 @@ const amountFormat = new Intl.NumberFormat("en-LK", {
   minimumFractionDigits: 2, maximumFractionDigits: 2,
 });
 
-export function createBookingReceipt(customer: string, payment: string, slots: ReceiptSlot[]) {
-  const doc = new jsPDF({ unit: "pt", format: "a4" });
-  const width = doc.internal.pageSize.getWidth();
-  const right = width - 48;
-  const red = "#a6141f";
-  const ink = "#1e293b";
-  const muted = "#546070";
+export type SavedReceiptDetails = {
+  paidAt: string;
+  originalAmount: number | null;
+  isPromotion: boolean;
+  couponDiscount: number;
+};
+
+export function createBookingReceipt(customer: string, payment: string, slots: ReceiptSlot[], pricing?: CashierPricing, saved?: SavedReceiptDetails) {
+  const width = 80;
+  const margin = 4;
+  const right = width - margin;
+  const contentWidth = right - margin;
+  const fieldLabelWidth = 21;
+  const lineHeight = 4.2;
+  const separatorAdvance = 4.5;
+  const firstSeparatorY = 17;
+  const sectionGap = 1;
+  const bottomMargin = 3;
+  const amountHeading = "Amount (LKR)";
   const slotsByTime = [...slots].sort((a, b) =>
     a.slotDate.localeCompare(b.slotDate) ||
     a.slotStartTime.localeCompare(b.slotStartTime) ||
     a.courtName.localeCompare(b.courtName));
-  const references = [...new Set(slotsByTime.map(slot => slot.bookingNumber))];
   const issued = new Date();
+  const total = slots.reduce((sum, slot) => sum + slot.bookingAmount, 0);
+  const paidAt = saved ? new Date(/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(saved.paidAt)
+    ? `${saved.paidAt}+05:30` : saved.paidAt) : issued;
+  const hasPromotion = pricing?.isPromotion || saved?.isPromotion || slots.some(slot =>
+    /^(Cashier settlement|Staff-approved payment slip ).*\. Promotion\.$/.test(slot.notes ?? ""));
+  const hasCoupon = (pricing?.couponDiscount ?? saved?.couponDiscount ?? 0) > 0 || slots.some(slot =>
+    /^(?:(?:Cashier settlement|Staff-approved payment slip )[^\n]*\. )?Coupon: /.test(slot.notes ?? ""));
+  const originalAmount = pricing?.originalAmount ?? saved?.originalAmount;
+  const discount = originalAmount == null ? 0 : originalAmount - total;
+  const totals = [
+    ...(originalAmount != null && discount > 0
+      ? [["Subtotal", `LKR ${amountFormat.format(originalAmount)}`]] : []),
+    ...(hasPromotion ? [[pricing ? `Promotion (${pricing.promotionPercentage}%)` : "Promotion applied",
+      pricing ? `- LKR ${amountFormat.format(pricing.promotionDiscount)}` : ""]] : []),
+    ...(hasCoupon ? [[pricing ? "Coupon discount" : "Coupon applied",
+      pricing ? `- LKR ${amountFormat.format(pricing.couponDiscount)}` : ""]] : []),
+    ...(!pricing && discount > 0 ? [["Total discount", `- LKR ${amountFormat.format(discount)}`]] : []),
+    ["Total paid", `LKR ${amountFormat.format(total)}`],
+  ];
+  const fields = [
+    [saved ? "Paid on" : "Issued", `${dateFormat.format(paidAt)}, ${timeFormat.format(paidAt)}`],
+    ["Customer", customer],
+    ["Payment", payment],
+  ].filter(([, value]) => value);
 
-  function text(value: string, x: number, y: number, size: number, color = ink, bold = false) {
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    doc.setFontSize(size);
-    doc.setTextColor(color);
-    doc.text(value, x, y);
+  const measure = new jsPDF({ unit: "mm" });
+  measure.setFont("helvetica", "normal").setFontSize(9);
+  const fieldLines = fields.map(([label, value]) => ({
+    label,
+    lines: measure.splitTextToSize(value, contentWidth - fieldLabelWidth) as string[],
+  }));
+
+  const amounts = slotsByTime.map(slot => amountFormat.format(slot.bookingAmount));
+  const amountWidths = amounts.map(amount => measure.getTextWidth(amount));
+  measure.setFont("helvetica", "bold");
+  const amountWidth = Math.max(measure.getTextWidth(amountHeading), ...amountWidths);
+  measure.setFont("helvetica", "normal");
+
+  const rows = slotsByTime.map((slot, index) => {
+    const date = slot.slotDate.slice(0, 10);
+    const time = (value: string) => timeFormat.format(new Date(`${date}T${value}+05:30`));
+    const details = [
+      slot.courtName,
+      `${dateFormat.format(new Date(`${date}T00:00:00+05:30`))}`,
+      `${time(slot.slotStartTime)} - ${time(slot.slotEndTime)}`,
+    ];
+    return {
+      amount: amounts[index],
+      lines: details.flatMap(detail => measure.splitTextToSize(detail, contentWidth - amountWidth - 3) as string[]),
+    };
+  });
+
+  const contentLines = [...fieldLines, ...rows].reduce((sum, { lines }) => sum + lines.length, 0);
+  const lastBaseline = firstSeparatorY + 3 * separatorAdvance + 2 * sectionGap
+    + (contentLines + totals.length) * lineHeight;
+  const height = Math.ceil(lastBaseline + bottomMargin);
+  const doc = new jsPDF({
+    unit: "mm",
+    format: [width, height],
+    orientation: height < width ? "landscape" : "portrait",
+  });
+
+  function font(size: number, bold = false) {
+    doc.setFont("helvetica", bold ? "bold" : "normal").setFontSize(size);
   }
 
   doc.setProperties({ title: "KVK Arena Badminton Booking Receipt" });
-  doc.setFillColor(red).rect(48, 85, 32, 4, "F");
-  text("KVK ARENA / BADMINTON", 48, 112, 12, red, true);
-  text("Booking receipt", 48, 150, 29, ink, true);
-  doc.setFillColor("#e3f2e8").rect(right - 69, 131, 69, 24, "F");
-  text("PAID", right - 48, 147, 10, "#1c5733", true);
-  doc.setDrawColor("#d9dee5").line(48, 174, right, 174);
+  font(12, true);
+  doc.text("KVK ARENA BADMINTON", width / 2, 8, { align: "center" });
+  font(9, true);
+  doc.text("BOOKING RECEIPT - PAID", width / 2, 13, { align: "center" });
 
-  function field(title: string, value: string, x: number, y: number) {
-    text(title, x, y, 9, muted, true);
-    doc.setFont("helvetica", "bold").setFontSize(12).setTextColor(ink);
-    const lines: string[] = doc.splitTextToSize(value, 226);
-    doc.text(lines, x, y + 18);
-    return y + 18 + lines.length * 14;
+  let y = firstSeparatorY;
+  function separator() {
+    doc.setLineWidth(0.2).line(margin, y, right, y);
+    y += separatorAdvance;
   }
 
-  field("ISSUED", `${dateFormat.format(issued)}, ${timeFormat.format(issued)}`, 315, 204);
-  const referencesEnd = field("BOOKING REFERENCE", references[0] ?? "", 48, 204);
-  field("PAYMENT METHOD", payment, 315, referencesEnd + 20);
-  const customerEnd = field("CUSTOMER", customer, 48, referencesEnd + 20);
-  text("Booked court times", 48, customerEnd + 30, 15, ink, true);
+  separator();
+  for (const { label, lines } of fieldLines) {
+    font(9, true);
+    doc.text(label, margin, y);
+    font(9);
+    for (const line of lines) {
+      doc.text(line, margin + fieldLabelWidth, y);
+      y += lineHeight;
+    }
+  }
 
-  autoTable(doc, {
-    startY: customerEnd + 52,
-    margin: { left: 48, right: 48, bottom: 65 },
-    head: [["Date", "Court", "Time", ...(references.length > 1 ? ["Reference"] : []), "Amount (LKR)"]],
-    body: slotsByTime.map(slot => {
-      const date = slot.slotDate.slice(0, 10);
-      const time = (value: string) => timeFormat.format(new Date(`${date}T${value}+05:30`));
-      return [
-        dateFormat.format(new Date(`${date}T00:00:00+05:30`)),
-        slot.courtName,
-        `${time(slot.slotStartTime)} - ${time(slot.slotEndTime)}`,
-        ...(references.length > 1 ? [slot.bookingNumber] : []),
-        amountFormat.format(slot.bookingAmount),
-      ];
-    }),
-    foot: [[
-      { content: "Total paid", colSpan: references.length > 1 ? 4 : 3 },
-      { content: `LKR ${amountFormat.format(slots.reduce((sum, slot) => sum + slot.bookingAmount, 0))}`, styles: { halign: "right" } },
-    ]],
-    showFoot: "lastPage",
-    theme: "plain",
-    rowPageBreak: "avoid",
-    styles: { fontSize: 10, cellPadding: 9, textColor: ink },
-    headStyles: { fillColor: "#eff1f3", fontStyle: "bold" },
-    bodyStyles: { lineColor: "#d9dee5", lineWidth: { bottom: 0.5 } },
-    footStyles: { fillColor: "#faeeee", textColor: red, fontStyle: "bold", fontSize: 12 },
-    columnStyles: { [references.length > 1 ? 4 : 3]: { halign: "right" } },
+  y += sectionGap;
+  separator();
+  font(9, true);
+  doc.text("Booked court times", margin, y);
+  doc.text(amountHeading, right, y, { align: "right" });
+  y += lineHeight;
+  font(9);
+  for (const { lines, amount } of rows) {
+    doc.text(amount, right, y, { align: "right" });
+    for (const line of lines) {
+      doc.text(line, margin, y);
+      y += lineHeight;
+    }
+  }
+
+  y += sectionGap;
+  separator();
+  totals.forEach(([label, amount], index) => {
+    const isTotal = index === totals.length - 1;
+    font(isTotal ? 11 : 9, isTotal);
+    doc.text(label, margin, y);
+    if (amount) doc.text(amount, right, y, { align: "right" });
+    y += lineHeight;
   });
 
-  text("Please keep this receipt for your records.", 48, doc.internal.pageSize.getHeight() - 36, 10, muted);
-  return { doc, filename: `badminton-receipt-${references[0]}.pdf` };
+  return { doc, filename: `badminton-receipt-${issued.getTime()}.pdf` };
 }

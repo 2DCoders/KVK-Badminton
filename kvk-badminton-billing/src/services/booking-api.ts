@@ -26,6 +26,12 @@ export const bookingSlots = async (bookingData: any) => {
     }
 }
 
+export async function releaseBookingHolds(holdIds: string[]) {
+    await axios.post(`${BOOKING_API_URL}release-holds`, holdIds, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+}
+
 type ConfirmedSlot = {
   holdId: string;
   bookingNumber: string;
