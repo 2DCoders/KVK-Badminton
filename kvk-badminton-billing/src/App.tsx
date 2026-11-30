@@ -10,6 +10,7 @@ import CourtSettings from "./pages/court-settings"
 import SpecialBookingsPage from "./pages/bookings/special-bookings"
 import SpecialBookingsAvailability from "./pages/bookings/special-bookings/availability"
 import PaymentSlipHoldsPage from "./pages/bookings/special-bookings/payment-slip-holds"
+import SpecialBookingReceiptsPage from "./pages/bookings/special-bookings/receipts"
 
 function App() {
   return (
@@ -21,6 +22,7 @@ function App() {
       <Route element={<AdminLayout><Bookings /></AdminLayout>} path="/bookings" />
       <Route element={<AdminLayout><Today /></AdminLayout>} path="/today" />
       <Route element={<AdminLayout><SpecialBookingsPage /></AdminLayout>} path="/special-bookings" />
+      <Route element={<AdminLayout><SpecialBookingReceiptsPage /></AdminLayout>} path="/special-bookings/receipts" />
       <Route element={<AdminLayout><PaymentSlipHoldsPage /></AdminLayout>} path="/special-bookings/payment-slip-holds" />
       <Route element={<AdminLayout><PaymentSlipHoldsPage /></AdminLayout>} path="/bookings/payment-slip-holds" />
       <Route element={<AdminLayout><SpecialBookingsAvailability /></AdminLayout>} path="/special-bookings-availability" />

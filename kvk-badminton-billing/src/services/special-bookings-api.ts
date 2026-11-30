@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getEnv } from "@/env";
+import type { ReceiptSlot, SavedReceiptDetails } from "./booking-receipt";
 
 export type MemberCourt = { id: string; name: string };
 export type MemberSlot = { courtId: string; slotId: string; startTime: string; endTime: string; price: number };
@@ -17,7 +18,20 @@ export type CashierPricing = {
 };
 export type AvailabilityQuote = { isAvailable: boolean; originalAmount: number; endDate: string; bookingCount: number; pricing?: CashierPricing; unavailableSchedules: { courtId?: string; date: string; slotId: string; slotName: string; message: string }[] };
 export type BookingHold = { holdToken: string; expiresInSeconds: number; originalAmount: number; endDate: string; bookingCount: number; pricing?: CashierPricing };
-export type BookingConfirmation = { succeeded: boolean; finalAmount: number; bookings: { bookingNumber: string; bookingDate: string; bookingAmount: number }[] };
+export type BookingConfirmation = {
+  succeeded: boolean;
+  finalAmount: number;
+  pricing?: CashierPricing;
+  bookings: {
+    bookingNumber: string;
+    bookingDate: string;
+    bookingAmount: number;
+    courtName: string;
+    slotStartTime: string;
+    slotEndTime: string;
+    notes?: string | null;
+  }[];
+};
 const auth = () => {
   const cashier = JSON.parse(localStorage.getItem("cashier") || "null");
   return { headers: { Authorization: `Bearer ${cashier?.token ?? ""}` } };
@@ -67,6 +81,25 @@ export type CashierSlipReservation = {
   slotCount: number;
   status: "awaiting_slip" | "ready" | "expired" | "approved";
 };
+
+export type CashierReceiptSummary = {
+  reference: string;
+  customerName: string;
+  paymentType: number;
+  paidAt: string;
+  slotCount: number;
+  totalPaid: number;
+};
+type CashierReceiptDetails = SavedReceiptDetails & Pick<CashierReceiptSummary, "customerName" | "paymentType"> & {
+  slots: ReceiptSlot[];
+};
+export async function getCashierReceipts(search: string, page: number, signal: AbortSignal) {
+  return (await axios.get<{ receipts: CashierReceiptSummary[]; hasMore: boolean }>(endpoint("cashier-receipts"),
+    { ...auth(), params: { search, page }, signal })).data;
+}
+export async function getCashierReceipt(reference: string) {
+  return (await axios.get<CashierReceiptDetails>(endpoint(`cashier-receipts/${encodeURIComponent(reference)}`), auth())).data;
+}
 
 export async function holdCashierSlip(request: CashierCustomerRequest) {
   return (await axios.post<CashierSlipReservation>(endpoint("cashier-slips"), request, auth())).data;

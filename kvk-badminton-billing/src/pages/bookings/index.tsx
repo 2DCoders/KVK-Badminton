@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Calendar, CalendarDays, ChevronRight, FileCheck, X } from "lucide-react";
 import { getNextWorkingDays } from "@/services/holidays-api";
 import { getSlotsAvailability } from "@/services/slots-api";
 import { getCourts } from "@/services/courts-api";
-import { bookingSlots, confirmBooking, createWalkIn } from "@/services/booking-api";
+import { bookingSlots, confirmBooking, createWalkIn, releaseBookingHolds } from "@/services/booking-api";
 import { bookingError, holdRegularCashierSlip } from "@/services/special-bookings-api";
 import { sriLankaToday } from "./special-bookings/booking-utils";
 import { createPortal } from "react-dom";
@@ -78,6 +78,11 @@ export default function Bookings() {
   const navigate = useNavigate();
   const todayDate = sriLankaToday();
   const bookingDate = days[selectedDate]?.date.slice(0, 10) ?? "";
+  const bookingDateLabel = bookingDate
+    ? new Intl.DateTimeFormat("en-GB", {
+      weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+    }).format(new Date(`${bookingDate}T00:00:00Z`))
+    : "";
   const isToday = bookingDate === todayDate;
 
   const dayendData = localStorage.getItem("dayEndData") ? JSON.parse(localStorage.getItem("dayEndData") as string) : null;
@@ -136,7 +141,9 @@ export default function Bookings() {
     }
   };
 
+  const latestAvailabilityRequest = useRef(0);
   const handleGetSlotsAvailability = async (date: string) => {
+    const request = ++latestAvailabilityRequest.current;
     try {
       const responses = await Promise.all(
         courts.map(async (court) => {
@@ -155,9 +162,11 @@ export default function Bookings() {
         mapped[item.courtId] = item.slots;
       });
 
-      setCourtSlots(mapped);
+      if (request === latestAvailabilityRequest.current) setCourtSlots(mapped);
+      return true;
     } catch (error) {
       console.error(error);
+      return false;
     }
   };
 
@@ -171,6 +180,26 @@ export default function Bookings() {
 
     handleGetSlotsAvailability(days[selectedDate].date);
   }, [days, selectedDate, courts]);
+
+  const handleCancelBooking = async () => {
+    if (loading) return;
+    setLoading(true);
+    setConfirmationError("");
+    try {
+      await releaseBookingHolds(holdSlots.map(slot => slot.holdId));
+      setHoldSlots([]);
+      setSelectedSlots({});
+      const refreshed = await handleGetSlotsAvailability(days[selectedDate].date);
+      setIsBookingModalOpen(false);
+      if (!refreshed) {
+        setPageAlert({ visible: true, variant: "error", title: "Slots released", description: "Could not refresh slot availability. Reload the page to try again." });
+      }
+    } catch (error) {
+      setConfirmationError(bookingError(error));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleBookingMultipleSlots = async () => {
     if (selectedSlotDetails.some((slot) => slotTiming(bookingDate, slot, Date.now()).ended)) {
@@ -524,11 +553,8 @@ export default function Bookings() {
 
                 <button
                   disabled={loading}
-                  onClick={() => {
-                    setIsBookingModalOpen(false)
-                    setSelectedSlots({})
-                    handleGetSlotsAvailability(days[selectedDate].date)
-                  }}
+                  onClick={handleCancelBooking}
+                  aria-label="Close booking"
                   className="p-2 rounded-full cursor-pointer hover:bg-gray-100"
                 >
                   <X size={18} />
@@ -639,6 +665,7 @@ export default function Bookings() {
                   <h3 className="font-semibold mb-3">
                     Booking Summary
                   </h3>
+                  <p className="mb-3 text-sm text-gray-600">Booking date · {bookingDateLabel}</p>
 
                   <div className="rounded-xl border">
 
@@ -711,11 +738,7 @@ export default function Bookings() {
                 <div className="flex justify-end gap-3 bg-white p-5">
                   <button
                     disabled={loading}
-                    onClick={() => {
-                      setIsBookingModalOpen(false)
-                      setSelectedSlots({})
-                      handleGetSlotsAvailability(days[selectedDate].date)
-                    }}
+                    onClick={handleCancelBooking}
                     className="rounded-lg border px-5 py-2 cursor-pointer text-gray-700 font-medium hover:bg-gray-100"
                   >
                     Cancel
@@ -827,6 +850,7 @@ export default function Bookings() {
             ) : (
               <>
                 <div className="space-y-5">
+                  <p className="text-sm text-gray-600">Booking date · {bookingDateLabel}</p>
                   {/* Court 1 */}
 
                   {courts.map((court) => {
