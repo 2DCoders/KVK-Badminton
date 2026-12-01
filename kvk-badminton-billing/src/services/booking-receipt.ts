@@ -22,7 +22,7 @@ const amountFormat = new Intl.NumberFormat("en-LK", {
 });
 
 export type SavedReceiptDetails = {
-  paidAt: string;
+  paidAt: string | null;
   originalAmount: number | null;
   isPromotion: boolean;
   couponDiscount: number;
@@ -46,7 +46,7 @@ export function createBookingReceipt(customer: string, payment: string, slots: R
     a.courtName.localeCompare(b.courtName));
   const issued = new Date();
   const total = slots.reduce((sum, slot) => sum + slot.bookingAmount, 0);
-  const paidAt = saved ? new Date(/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(saved.paidAt)
+  const paidAt = saved?.paidAt ? new Date(/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(saved.paidAt)
     ? `${saved.paidAt}+05:30` : saved.paidAt) : issued;
   const hasPromotion = pricing?.isPromotion || saved?.isPromotion || slots.some(slot =>
     /^(Cashier settlement|Staff-approved payment slip ).*\. Promotion\.$/.test(slot.notes ?? ""));
@@ -65,7 +65,7 @@ export function createBookingReceipt(customer: string, payment: string, slots: R
     ["Total paid", `LKR ${amountFormat.format(total)}`],
   ];
   const fields = [
-    [saved ? "Paid on" : "Issued", `${dateFormat.format(paidAt)}, ${timeFormat.format(paidAt)}`],
+    [saved?.paidAt ? "Paid on" : "Issued", `${dateFormat.format(paidAt)}, ${timeFormat.format(paidAt)}`],
     ["Customer", customer],
     ["Payment", payment],
   ].filter(([, value]) => value);
