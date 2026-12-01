@@ -29,8 +29,8 @@ export default function BookingReceiptViewer({ pdf, filename, onClose }: {
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4">
           <h2 id="receipt-title" className="font-semibold text-slate-900">Booking receipt</h2>
           <div className="flex flex-wrap items-center gap-3 text-sm font-semibold">
-            <a ref={printLink} target="_blank" rel="noopener" className="text-slate-700 underline">Open PDF to print</a>
-            <a ref={downloadLink} download={filename} className="rounded-lg bg-slate-900 px-3 py-2 text-white">Download PDF</a>
+            <a ref={printLink} target="_blank" rel="noopener" className="cursor-pointer text-slate-700 underline">Open PDF to print</a>
+            <a ref={downloadLink} download={filename} className="cursor-pointer rounded-lg bg-slate-900 px-3 py-2 text-white">Download PDF</a>
             <button type="button" onClick={() => dialog.current?.close()} className="cursor-pointer rounded-lg border border-slate-200 px-3 py-2">
               Close
             </button>

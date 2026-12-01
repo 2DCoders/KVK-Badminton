@@ -101,6 +101,42 @@ export async function getCashierReceipt(reference: string) {
   return (await axios.get<CashierReceiptDetails>(endpoint(`cashier-receipts/${encodeURIComponent(reference)}`), auth())).data;
 }
 
+export type BookingDetailsFilters = { search: string; from: string; to: string; status: string; type: string };
+export type BookingDetailsRow = {
+  id: string;
+  customerName: string;
+  phoneNumber: string;
+  firstDate: string;
+  lastDate: string;
+  slotCount: number;
+  amount: number;
+  status: number | null;
+  isSpecial: boolean;
+  canPrint: boolean;
+};
+export type BookingDetailsPageResult = {
+  bookings: BookingDetailsRow[];
+  page?: number;
+  totalPages?: number;
+  totalBookings?: number;
+  hasMore?: boolean;
+};
+export type BookingDetails = Omit<CashierReceiptDetails, "slots"> & {
+  phoneNumber: string;
+  canPrint: boolean;
+  slots: (ReceiptSlot & { status: number })[];
+};
+export async function listBookingDetails(filters: BookingDetailsFilters, page: number, signal: AbortSignal) {
+  const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
+  params.set("page", String(page));
+  params.set("pageSize", "20");
+  return (await axios.get<BookingDetailsPageResult>(endpoint("booking-details"),
+    { ...auth(), params, signal })).data;
+}
+export async function getBookingDetails(id: string, signal: AbortSignal) {
+  return (await axios.get<BookingDetails>(endpoint(`booking-details/${encodeURIComponent(id)}`), { ...auth(), signal })).data;
+}
+
 export async function holdCashierSlip(request: CashierCustomerRequest) {
   return (await axios.post<CashierSlipReservation>(endpoint("cashier-slips"), request, auth())).data;
 }
