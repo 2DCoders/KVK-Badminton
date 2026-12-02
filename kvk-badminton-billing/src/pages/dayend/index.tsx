@@ -23,6 +23,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { getFinancialSummary } from "@/services/financial-api";
 import { getDayEndData, performDayEnd } from "@/services/dayend-api";
+import DayEndHistory from "./history";
 
 /* =========================================================
    Types
@@ -968,6 +969,8 @@ export default function Dayend() {
             </div>
           </div>
         )}
+
+        <DayEndHistory workingDate={dayEndData?.currentDate} />
 
         {/* Summary Metric Cards */}
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
