@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { getBookingsList, WALK_IN_PENDING_PAYMENT } from "@/services/booking-api";
+import { getActiveBookingHolds, getBookingsList, WALK_IN_PENDING_PAYMENT } from "@/services/booking-api";
 
 type CalendarBooking = {
   id: string;
@@ -8,8 +8,10 @@ type CalendarBooking = {
   slotStartTime: string;
   slotEndTime: string;
   courtName: string;
-  customerName: string;
-  status: number;
+  courtSlotId: string;
+  customerName?: string;
+  status?: number;
+  onHold?: boolean;
   phoneNumber?: string | null;
 };
 
@@ -22,13 +24,15 @@ const dayFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "full" });
 const buttonStyle = "inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white p-2.5 text-slate-700 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-600";
 const calendarActionStyle = "group inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border px-3 py-1.5 text-sm leading-none font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600";
 const actionIconStyle = "inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-colors";
+const heldSlotStyle = "border-sky-500 bg-sky-50 text-sky-900";
+const bookedSlotStyle = "border-amber-400 bg-amber-50 text-slate-800";
 const detailCellStyle = "border-b border-slate-200 px-4 py-4 align-middle leading-6";
 
 function dateKey(date: Date) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 
-async function loadMonth(fromDate: string, toDate: string, signal: AbortSignal) {
+async function loadBookings(fromDate: string, toDate: string, signal: AbortSignal) {
   const bookings: CalendarBooking[] = [];
   const seen = new Set<string>();
   for (let pageNumber = 1; ; pageNumber++) {
@@ -47,6 +51,22 @@ async function loadMonth(fromDate: string, toDate: string, signal: AbortSignal) 
       bookings.push(booking);
     }
     if (seen.size === previousCount) throw new Error("Booking pagination did not advance");
+  }
+  return bookings;
+}
+
+async function loadMonth(fromDate: string, toDate: string, signal: AbortSignal) {
+  const [bookings, holds] = await Promise.all([
+    loadBookings(fromDate, toDate, signal),
+    getActiveBookingHolds(fromDate, toDate, signal),
+  ]);
+  const slotKey = (slot: CalendarBooking) => `${slot.slotDate}/${slot.courtSlotId}`;
+  const bookedSlots = new Set(bookings.map(slotKey));
+  for (const hold of holds) {
+    const key = slotKey(hold);
+    if (bookedSlots.has(key)) continue;
+    bookings.push({ ...hold, onHold: true });
+    bookedSlots.add(key);
   }
   return bookings.sort((a, b) => a.slotStartTime.localeCompare(b.slotStartTime));
 }
@@ -140,7 +160,7 @@ export default function BookingsCalendar({ onClose }: { onClose: () => void }) {
             <div>
               <h3 className="text-xl font-semibold tracking-tight sm:text-2xl" aria-live="polite">{monthLabel}</h3>
               <p className="mt-1 text-sm text-slate-600" role="status">
-                {!visibleResult ? "Loading bookings…" : visibleResult.error ? "" : `${visibleResult.bookings.length} booked slots`}
+                {!visibleResult ? "Loading bookings…" : visibleResult.error ? "" : `${visibleResult.bookings.length} booked or held slots`}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -159,6 +179,11 @@ export default function BookingsCalendar({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
+          <div className="mb-3 flex flex-wrap gap-3 text-xs font-semibold">
+            <span className={`rounded border-l-2 px-2 py-1 ${bookedSlotStyle}`}>Booked</span>
+            <span className={`rounded border-l-2 px-2 py-1 ${heldSlotStyle}`}>On hold</span>
+          </div>
+
           {visibleResult?.error && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-800">
               <p role="alert">Unable to load bookings for this month.</p>
@@ -171,7 +196,7 @@ export default function BookingsCalendar({ onClose }: { onClose: () => void }) {
               <div className="flex flex-wrap items-center justify-between gap-4 border-l-4 border-amber-400 bg-slate-900 px-4 py-4 text-white sm:px-6">
                 <div>
                   <h4 ref={detailsHeading} id="booking-day-heading" tabIndex={-1} className="text-lg font-semibold tracking-tight sm:text-xl">{dayFormat.format(selectedDay)}</h4>
-                  <p className="mt-1 text-sm text-slate-300">{dayBookings.length} booked {dayBookings.length === 1 ? "slot" : "slots"}</p>
+                  <p className="mt-1 text-sm text-slate-300">{dayBookings.length} booked or held {dayBookings.length === 1 ? "slot" : "slots"}</p>
                 </div>
                 <button type="button" className={`${calendarActionStyle} border-white/25 bg-white/10 text-white hover:bg-white/20`} onClick={() => {
                   setSelectedDay(null);
@@ -195,11 +220,11 @@ export default function BookingsCalendar({ onClose }: { onClose: () => void }) {
                   </thead>
                   <tbody>
                     {dayBookings.map((booking) => (
-                      <tr key={booking.id} className="odd:bg-white even:bg-slate-50">
+                      <tr key={booking.id} className={booking.onHold ? heldSlotStyle : "odd:bg-white even:bg-slate-50"}>
                         <td className={`${detailCellStyle} whitespace-nowrap font-semibold tabular-nums sm:px-6`}>{booking.slotStartTime.slice(0, 5)} – {booking.slotEndTime.slice(0, 5)}</td>
                         <td className={`${detailCellStyle} text-slate-700`}>{booking.courtName}</td>
                         <td className={`${detailCellStyle} font-medium`}>
-                          {booking.customerName}
+                          {booking.onHold ? "On hold" : booking.customerName}
                           {booking.status === WALK_IN_PENDING_PAYMENT && (
                             <span className="block text-xs text-amber-800">Walk-in · Pending payment</span>
                           )}
@@ -227,6 +252,7 @@ export default function BookingsCalendar({ onClose }: { onClose: () => void }) {
                       const date = new Date(year, monthIndex, day);
                       const key = dateKey(date);
                       const bookings = byDate.get(key) ?? [];
+                      const holdCount = bookings.filter((booking) => booking.onHold).length;
                       const isToday = key === dateKey(today);
                       const isSelected = selectedDay && dateKey(selectedDay) === key;
                       return (
@@ -234,17 +260,18 @@ export default function BookingsCalendar({ onClose }: { onClose: () => void }) {
                           <time dateTime={key} aria-current={isToday ? "date" : undefined} className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full text-xs font-semibold ${isToday ? "bg-amber-300 text-slate-900" : "text-slate-700"}`}>{day}</time>
                           <ul className="mt-1 space-y-1">
                             {bookings.slice(0, 2).map((booking) => (
-                              <li key={booking.id} className="truncate rounded border-l-2 border-amber-400 bg-amber-50 px-1.5 py-0.5 text-xs text-slate-800">
+                              <li key={booking.id} className={`truncate rounded border-l-2 px-1.5 py-0.5 text-xs ${booking.onHold ? heldSlotStyle : bookedSlotStyle}`}>
                                 <span className="font-semibold tabular-nums">{booking.slotStartTime.slice(0, 5)}</span> {booking.courtName}
                               </li>
                             ))}
                           </ul>
                           {bookings.length > 0 && (
-                            <button type="button" aria-label={`View ${bookings.length} bookings for ${dayFormat.format(date)}`} onClick={(event) => {
+                            <button type="button" aria-label={`View ${bookings.length} slots, ${holdCount} on hold, for ${dayFormat.format(date)}`} onClick={(event) => {
                               dayTrigger.current = event.currentTarget;
                               setSelectedDay(date);
                             }} className="mt-1 cursor-pointer rounded px-1 py-0.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-amber-600">
                               {bookings.length > 2 ? `+${bookings.length - 2} more` : "Details"}
+                              {holdCount > 0 && <span className="ml-1 text-sky-800">&middot; {holdCount} on hold</span>}
                             </button>
                           )}
                         </td>

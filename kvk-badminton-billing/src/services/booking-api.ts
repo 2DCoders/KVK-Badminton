@@ -132,6 +132,24 @@ export const getBookingsList = async (params: {
     }
 }
 
+export type ActiveBookingHold = {
+    id: string;
+    courtName: string;
+    courtSlotId: string;
+    slotDate: string;
+    slotStartTime: string;
+    slotEndTime: string;
+};
+
+export const getActiveBookingHolds = async (fromDate: string, toDate: string, signal: AbortSignal) => {
+    const response = await axios.get<ActiveBookingHold[]>(`${BOOKING_API_URL}active-holds`, {
+        params: { fromDate, toDate },
+        signal,
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    return response.data;
+};
+
 export const getAvailabilityTemp = async (bookingData: any) => {
     try {
         const response = await axios.post(`${TEMP_BOOKING_API_URL}availability-for-certain-period`, bookingData, {
