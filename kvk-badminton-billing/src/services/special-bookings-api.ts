@@ -42,7 +42,7 @@ export async function getCashierBookingSetup(signal?: AbortSignal) {
     return (await axios.get<BookingSetup>(endpoint("cashier-setup"), { ...auth(), signal })).data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 403) {
-      throw new Error("Sign in again with a staff account assigned to Badminton to access Special Bookings.");
+      throw new Error("Sign in again with a staff account assigned to Badminton to access Special Bookings.", { cause: error });
     }
     throw error;
   }
@@ -147,6 +147,23 @@ export async function holdRegularCashierSlip(request: {
 }
 export async function getCashierSlips(signal?: AbortSignal) {
   return (await axios.get<CashierSlipReservation[]>(endpoint("cashier-slips"), { ...auth(), signal })).data;
+}
+export type CashierSlipSlot = { slotId: string; date: string; courtId: string };
+export type CashierSlipEditRequest = {
+  customerName: string; phoneNumber: string; slots: Pick<CashierSlipSlot, "slotId" | "date">[]; expectedAmount: number;
+};
+export async function getCashierSlipDetails(reference: string, signal?: AbortSignal) {
+  return (await axios.get<{ slots: (CashierSlipSlot & { courtName?: string; startTime?: string; endTime?: string })[] }>(
+    endpoint(`cashier-slips/${encodeURIComponent(reference)}`), { ...auth(), signal })).data;
+}
+export async function quoteCashierSlipEdit(reference: string, slots: CashierSlipEditRequest["slots"]) {
+  return (await axios.post<{ finalAmount: number }>(endpoint(`cashier-slips/${encodeURIComponent(reference)}/quote`), slots, auth())).data;
+}
+export async function updateCashierSlip(reference: string, request: CashierSlipEditRequest) {
+  return (await axios.put<CashierSlipReservation>(endpoint(`cashier-slips/${encodeURIComponent(reference)}`), request, auth())).data;
+}
+export async function deleteCashierSlip(reference: string) {
+  await axios.delete(endpoint(`cashier-slips/${encodeURIComponent(reference)}`), auth());
 }
 export async function uploadCashierSlip(reference: string, file: File) {
   const form = new FormData();
