@@ -39,3 +39,24 @@ export const performDayEnd = async (dayEndData: any) => {
     throw error;
   }
 };
+
+export type DayEndHistoryRow = {
+  businessDate: string;
+  closedByName: string | null;
+  closedAtUtc: string | null;
+  openingCash: number;
+  expectedCash: number;
+  actualCash: number;
+  discrepancy: number;
+  retainedCash: number;
+  remark: string;
+};
+
+export async function getDayEndHistory(page: number, from: string, to: string, signal: AbortSignal) {
+  const { data } = await axios.get<{ records: DayEndHistoryRow[]; hasMore: boolean }>(`${DAYEND_API_URL}history`, {
+    headers: { Authorization: `Bearer ${getToken()}` },
+    params: { page, from: from || undefined, to: to || undefined },
+    signal,
+  });
+  return data;
+}
