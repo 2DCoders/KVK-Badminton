@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Download, FileText, Pencil, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Download, Eye, FileText, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { approveCashierSlip, bookingError, deleteCashierSlip, downloadCashierSlip, getCashierSlips, uploadCashierSlip,
   type CashierSlipReservation } from "@/services/special-bookings-api";
-import EditSlipDialog from "./edit-slip-dialog";
+import ViewSlipDialog from "./view-slip-dialog";
 
 const deadlineFormat = new Intl.DateTimeFormat("en-LK", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Colombo",
@@ -201,7 +201,7 @@ function SlipCard({ row, status, now, onUpdate, onDelete }: { row: CashierSlipRe
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const approvalDialog = useRef<HTMLDialogElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
@@ -284,18 +284,6 @@ function SlipCard({ row, status, now, onUpdate, onDelete }: { row: CashierSlipRe
           </dd>
         </div>}
       </dl>
-      {status === "awaiting_slip" && (
-        <div className="mb-3 flex flex-wrap gap-2">
-          <button type="button" disabled={busy} className={`${actionStyle} inline-flex items-center gap-2 hover:bg-slate-50`}
-            onClick={() => { setError(""); setEditing(true); }}>
-            <Pencil size={15} aria-hidden="true" /> Edit hold
-          </button>
-          <button type="button" disabled={busy} className={`${actionStyle} inline-flex items-center gap-2 border-red-200 text-red-700 hover:bg-red-50`}
-            onClick={() => { setError(""); deleteDialog.current?.showModal(); }}>
-            <Trash2 size={15} aria-hidden="true" /> Delete hold
-          </button>
-        </div>
-      )}
       {active && (
         <div className="mb-3 rounded-xl border border-gray-200 bg-gray-50 p-3">
           <input ref={input} type="file" accept="application/pdf,image/png,image/jpeg" hidden
@@ -316,23 +304,34 @@ function SlipCard({ row, status, now, onUpdate, onDelete }: { row: CashierSlipRe
           </div>
         </div>
       )}
-      {row.slipRevision && (
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy} className={`${actionStyle} inline-flex items-center gap-2 hover:bg-slate-50`}
+          onClick={() => setViewing(true)}>
+          <Eye size={15} aria-hidden="true" /> View
+        </button>
+        {row.slipRevision && (
           <button type="button" disabled={busy} className={`${actionStyle} inline-flex items-center gap-2 hover:bg-slate-50`} onClick={() => void download()}>
             <Download size={15} aria-hidden="true" /> Download slip
           </button>
-          {status === "ready" && (
-            <button type="button" disabled={busy || !!file} className={`${actionStyle} border-amber-700 bg-amber-700 text-white`}
-              onClick={openApproval}>
-              Approve booking
-            </button>
-          )}
-        </div>
-      )}
+        )}
+        {row.slipRevision && status === "ready" && (
+          <button type="button" disabled={busy || !!file} className={`${actionStyle} border-amber-700 bg-amber-700 text-white`}
+            onClick={openApproval}>
+            Approve booking
+          </button>
+        )}
+        {status === "awaiting_slip" && (
+          <button type="button" disabled={busy} className={`${actionStyle} inline-flex items-center gap-2 border-red-200 text-red-700 hover:bg-red-50`}
+            onClick={() => { setError(""); deleteDialog.current?.showModal(); }}>
+            <Trash2 size={15} aria-hidden="true" /> Delete hold
+          </button>
+        )}
+      </div>
       {status === "approved" && <p className="mt-2 text-sm text-gray-600">{row.smsSent ? "Confirmation SMS sent." : "Booking confirmed. SMS delivery could not be confirmed."}</p>}
       {busy && <p role="status" className="mt-2 text-sm text-gray-600">Working…</p>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-      {editing && <EditSlipDialog row={row} canEdit={status === "awaiting_slip"} onUpdate={onUpdate} onClose={() => setEditing(false)} />}
+      {viewing && <ViewSlipDialog row={row} status={statusLabels[status]}
+        deadline={deadlineFormat.format(due)} onClose={() => setViewing(false)} />}
       <dialog ref={deleteDialog} aria-labelledby={`delete-hold-${row.reference}`} onCancel={event => { if (busy) event.preventDefault(); }}
         className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md overflow-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-2xl backdrop:bg-slate-900/60 sm:p-6">
         <h4 id={`delete-hold-${row.reference}`} className="text-lg font-semibold">Delete this payment slip hold?</h4>

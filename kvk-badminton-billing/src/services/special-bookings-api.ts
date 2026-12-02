@@ -153,7 +153,8 @@ export type CashierSlipEditRequest = {
   customerName: string; phoneNumber: string; slots: Pick<CashierSlipSlot, "slotId" | "date">[]; expectedAmount: number;
 };
 export async function getCashierSlipDetails(reference: string, signal?: AbortSignal) {
-  return (await axios.get<{ slots: CashierSlipSlot[] }>(endpoint(`cashier-slips/${encodeURIComponent(reference)}`), { ...auth(), signal })).data;
+  return (await axios.get<{ slots: (CashierSlipSlot & { courtName?: string; startTime?: string; endTime?: string })[] }>(
+    endpoint(`cashier-slips/${encodeURIComponent(reference)}`), { ...auth(), signal })).data;
 }
 export async function quoteCashierSlipEdit(reference: string, slots: CashierSlipEditRequest["slots"]) {
   return (await axios.post<{ finalAmount: number }>(endpoint(`cashier-slips/${encodeURIComponent(reference)}/quote`), slots, auth())).data;
