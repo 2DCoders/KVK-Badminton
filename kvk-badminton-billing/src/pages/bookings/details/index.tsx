@@ -20,6 +20,8 @@ const statusColors: Record<number, string> = {
 };
 const emptyFilters: BookingDetailsFilters = { search: "", from: "", to: "", status: "", type: "" };
 const money = new Intl.NumberFormat("en-LK", { style: "currency", currency: "LKR" });
+const slotDateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const slotDayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 const field = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-slate-500";
 const button = "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -175,36 +177,54 @@ export default function BookingDetailsPage() {
 
 function DetailsDialog({ booking, onClose }: { booking: BookingDetails; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const total = booking.slots.reduce((sum, slot) => sum + slot.bookingAmount, 0);
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   return (
     <dialog ref={dialog} aria-labelledby="booking-details-title" onClose={onClose}
-      className="fixed inset-0 m-auto max-h-[90vh] w-[95vw] max-w-4xl overflow-auto rounded-2xl bg-white p-5 shadow-xl backdrop:bg-black/60">
-      <header className="mb-4 flex items-start justify-between gap-4">
-        <div>
-          <h2 id="booking-details-title" className="text-xl font-bold">Booking details</h2>
-          <p className="mt-1 text-sm">{booking.customerName} · {booking.phoneNumber}</p>
-          <p className="text-sm text-slate-600">{paymentMethods[booking.paymentType] ?? "Payment method unavailable"}</p>
+      className="fixed inset-0 m-auto w-[95vw] max-w-4xl overflow-hidden rounded-2xl bg-white p-0 shadow-xl backdrop:bg-black/60">
+      <div className="flex max-h-[90dvh] flex-col">
+        <header className="shrink-0 border-b border-slate-200 p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-4">
+            <h2 id="booking-details-title" className="text-xl font-bold text-slate-900">Booking details</h2>
+            <button type="button" autoFocus className={button} onClick={() => dialog.current?.close()}>Close</button>
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-4 [&_dd]:mt-0.5 [&_dd]:font-semibold [&_dt]:text-slate-600">
+            <div><dt>Customer</dt><dd>{booking.customerName}</dd></div>
+            <div><dt>Phone</dt><dd>{booking.phoneNumber}</dd></div>
+            <div><dt>Payment method</dt><dd>{paymentMethods[booking.paymentType] ?? "Unavailable"}</dd></div>
+            <div><dt>Booking total</dt><dd>{money.format(total)}</dd></div>
+          </dl>
+        </header>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+          <h3 className="font-semibold text-slate-900">{booking.slots.length} {booking.slots.length === 1 ? "slot" : "slots"}</h3>
         </div>
-        <button type="button" className={button} onClick={() => dialog.current?.close()}>Close</button>
-      </header>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-100">
-            <tr>{["Booking number", "Date", "Court", "Time", "Status", "Amount"].map(label =>
-              <th key={label} scope="col" className="px-3 py-2">{label}</th>)}</tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {booking.slots.map(slot => <tr key={slot.bookingNumber}>
-              <td className="px-3 py-2">{slot.bookingNumber}</td>
-              <td className="whitespace-nowrap px-3 py-2">{slot.slotDate}</td>
-              <td className="px-3 py-2">{slot.courtName}</td>
-              <td className="whitespace-nowrap px-3 py-2">{slot.slotStartTime.slice(0, 5)} – {slot.slotEndTime.slice(0, 5)}</td>
-              <td className="whitespace-nowrap px-3 py-2"><StatusBadge status={slot.status} /></td>
-              <td className="whitespace-nowrap px-3 py-2">{money.format(slot.bookingAmount)}</td>
-            </tr>)}
-          </tbody>
-        </table>
+        <div className="min-h-0 overflow-auto">
+          <table className="w-full table-fixed text-left text-sm">
+            <thead className="sticky top-0 z-10 bg-slate-100 text-slate-900">
+              <tr>
+                <th scope="col" className="px-3 py-2.5 sm:pl-5">Date</th>
+                <th scope="col" className="w-[34%] px-3 py-2.5">Court and time</th>
+                <th scope="col" className="px-3 py-2.5">Status</th>
+                <th scope="col" className="px-3 py-2.5 text-right sm:pr-5">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {booking.slots.map(slot => <tr key={slot.bookingNumber} className="even:bg-slate-50">
+                <td className="px-3 py-3 sm:pl-5">
+                  <div className="font-medium">{slotDayFormat.format(new Date(slot.slotDate))}</div>
+                  <div className="text-slate-600">{slotDateFormat.format(new Date(slot.slotDate))}</div>
+                </td>
+                <td className="px-3 py-3">
+                  <div className="font-medium text-slate-900">{slot.courtName}</div>
+                  <div className="text-slate-600">{slot.slotStartTime.slice(0, 5)} – {slot.slotEndTime.slice(0, 5)}</div>
+                </td>
+                <td className="px-3 py-3"><StatusBadge status={slot.status} /></td>
+                <td className="px-3 py-3 text-right font-medium tabular-nums sm:pr-5">{money.format(slot.bookingAmount)}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
       </div>
     </dialog>
   );
