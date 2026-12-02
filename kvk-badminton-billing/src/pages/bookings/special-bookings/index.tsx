@@ -230,10 +230,6 @@ export default function SpecialBookingsPage() {
         
 
         <div className="flex flex-wrap gap-2">
-          <Link to="/special-bookings/receipts"
-            className="inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50">
-            Receipt history
-          </Link>
           <Link to="/special-bookings/payment-slip-holds"
             className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50">
             <FileCheck size={16} aria-hidden="true" /> Payment slip holds
