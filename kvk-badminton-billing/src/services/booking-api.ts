@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getEnv } from "@/env";
+import type { CashierPricing } from "./special-bookings-api";
 
 const { API_URL } = getEnv();
 const BOOKING_API_URL = `${API_URL}badminton/bookings/`;
@@ -13,9 +14,12 @@ const getToken = () => {
   return cashier ? cashier.token : null;
 };
 
-export const bookingSlots = async (bookingData: any) => {
+export const bookingSlots = async (bookingData: {
+    bookings: { courtId: string; courtSlotId: string; bookingDate: string }[];
+}) => {
     try {
-        const response = await axios.post(`${BOOKING_API_URL}multi-hold`, bookingData, {
+        const response = await axios.post<{ additionalData: { response: { holdId: string }[]; pricing: CashierPricing } }>(
+            `${BOOKING_API_URL}cashier/multi-hold`, bookingData, {
             headers: {
                 Authorization: `Bearer ${getToken()}`,
             },
@@ -131,6 +135,24 @@ export const getBookingsList = async (params: {
         throw error;
     }
 }
+
+export type ActiveBookingHold = {
+    id: string;
+    courtName: string;
+    courtSlotId: string;
+    slotDate: string;
+    slotStartTime: string;
+    slotEndTime: string;
+};
+
+export const getActiveBookingHolds = async (fromDate: string, toDate: string, signal: AbortSignal) => {
+    const response = await axios.get<ActiveBookingHold[]>(`${BOOKING_API_URL}active-holds`, {
+        params: { fromDate, toDate },
+        signal,
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    return response.data;
+};
 
 export const getAvailabilityTemp = async (bookingData: any) => {
     try {

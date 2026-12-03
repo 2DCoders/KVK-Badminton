@@ -4,7 +4,7 @@ import { getNextWorkingDays } from "@/services/holidays-api";
 import { getSlotsAvailability } from "@/services/slots-api";
 import { getCourts } from "@/services/courts-api";
 import { bookingSlots, confirmBooking, createWalkIn, releaseBookingHolds } from "@/services/booking-api";
-import { bookingError, holdRegularCashierSlip } from "@/services/special-bookings-api";
+import { bookingError, holdRegularCashierSlip, type CashierPricing } from "@/services/special-bookings-api";
 import { sriLankaToday } from "./special-bookings/booking-utils";
 import { createPortal } from "react-dom";
 import { Alert } from "@/components/ui/alert";
@@ -62,7 +62,8 @@ export default function Bookings() {
   const [paymentTypes, setPaymentTypes] = useState(1);
   const [isWalkIn, setIsWalkIn] = useState(false);
   const [confirmationError, setConfirmationError] = useState("");
-  const [holdSlots, setHoldSlots] = useState<any[]>([]);
+  const [holdSlots, setHoldSlots] = useState<{ holdId: string }[]>([]);
+  const [holdPricing, setHoldPricing] = useState<CashierPricing | null>(null);
   const [loading, setLoading] = useState(false);
   const [receipt, setReceipt] = useState<{ pdf: Blob; filename: string } | null>(null);
   const [pageAlert, setPageAlert] = useState<{
@@ -188,6 +189,7 @@ export default function Bookings() {
     try {
       await releaseBookingHolds(holdSlots.map(slot => slot.holdId));
       setHoldSlots([]);
+      setHoldPricing(null);
       setSelectedSlots({});
       const refreshed = await handleGetSlotsAvailability(days[selectedDate].date);
       setIsBookingModalOpen(false);
@@ -232,19 +234,13 @@ export default function Bookings() {
           }))
       );
 
-      const payload = {
-        bookings,
-        totalAmount,
-        paymentTypes,
-      };
-
-      const res = await bookingSlots(payload);
-
-      const holds = res?.additionalData?.response ?? [];
+      const res = await bookingSlots({ bookings });
+      const { response: holds, pricing } = res.additionalData;
       if (holds.length !== bookings.length) throw new Error("Could not hold all selected slots.");
       setConfirmationError("");
       setIsWalkIn(false);
       setHoldSlots(holds);
+      setHoldPricing(pricing);
       setIsBookingModalOpen(true);
       handleGetSlotsAvailability(days[selectedDate].date);
     } catch (error) {
@@ -322,7 +318,7 @@ export default function Bookings() {
       return;
     }
 
-    if (holdSlots.length === 0) {
+    if (holdSlots.length === 0 || !holdPricing) {
       setConfirmationError("Please hold slots before confirming the booking.");
       return;
     }
@@ -341,7 +337,7 @@ export default function Bookings() {
       if (isWalkIn) {
         await createWalkIn({ holdIds, customerName: customerName.trim(), phoneNumber });
       } else if (paymentTypes === 3) {
-        await holdRegularCashierSlip({ holdIds, customerName: customerName.trim(), phoneNumber, expectedAmount: totalAmount });
+        await holdRegularCashierSlip({ holdIds, customerName: customerName.trim(), phoneNumber, expectedAmount: holdPricing.finalAmount });
         navigate("/bookings/payment-slip-holds", { state: { holdCreated: true } });
         return;
       } else {
@@ -386,6 +382,7 @@ export default function Bookings() {
 
       setSelectedSlots({});
       setHoldSlots([]);
+      setHoldPricing(null);
       setCustomerName("");
       setPhoneNumber("");
       setPaymentTypes(1);
@@ -716,13 +713,20 @@ export default function Bookings() {
 
                       </div>
 
+                      {holdPricing && holdPricing.promotionDiscount > 0 && (
+                        <div className="flex justify-between">
+                          <span>Promotion ({holdPricing.promotionPercentage}%)</span>
+                          <span className="whitespace-nowrap tabular-nums">-Rs. {holdPricing.promotionDiscount.toLocaleString()}</span>
+                        </div>
+                      )}
+
                       <div className="flex justify-between">
 
                         <span>Total Amount</span>
 
                         <span className="font-bold text-lg text-amber-600">
 
-                          Rs. {totalAmount.toLocaleString()}
+                          Rs. {holdPricing?.finalAmount.toLocaleString()}
 
                         </span>
 
@@ -898,10 +902,9 @@ export default function Bookings() {
                   </div>
 
                   <div className="border-t pt-4">
-                    <div className="flex justify-between items-center">
-                      <span className="font-medium">Total Amount</span>
-
-                      <span className="text-2xl font-bold text-amber-600">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="font-medium">Subtotal</span>
+                      <span className="whitespace-nowrap text-right text-xl font-bold tabular-nums text-amber-600 sm:text-2xl">
                         Rs. {totalAmount.toLocaleString()}
                       </span>
                     </div>
