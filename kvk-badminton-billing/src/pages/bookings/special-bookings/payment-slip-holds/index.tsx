@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Download, FileText, RefreshCw, Search, Upload } from "lucide-react";
+import { ArrowLeft, Download, Eye, FileText, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
-import { approveCashierSlip, bookingError, downloadCashierSlip, getCashierSlips, uploadCashierSlip,
+import { approveCashierSlip, bookingError, deleteCashierSlip, downloadCashierSlip, getCashierSlips, uploadCashierSlip,
   type CashierSlipReservation } from "@/services/special-bookings-api";
+import ViewSlipDialog from "./view-slip-dialog";
 
 const deadlineFormat = new Intl.DateTimeFormat("en-LK", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Colombo",
@@ -187,7 +188,8 @@ export default function PaymentSlipHoldsPage() {
             </p>
           )}
           <div className="grid items-start gap-4 lg:grid-cols-2">
-            {visible.map(({ row, status }) => <SlipCard key={row.reference} row={row} status={status} now={now} onUpdate={update} />)}
+            {visible.map(({ row, status }) => <SlipCard key={row.reference} row={row} status={status} now={now} onUpdate={update}
+              onDelete={() => setRows(current => current.filter(item => item.reference !== row.reference))} />)}
           </div>
         </section>
       </div>
@@ -195,12 +197,14 @@ export default function PaymentSlipHoldsPage() {
   );
 }
 
-function SlipCard({ row, status, now, onUpdate }: { row: CashierSlipReservation; status: HoldStatus; now: number; onUpdate: (row: CashierSlipReservation) => void }) {
+function SlipCard({ row, status, now, onUpdate, onDelete }: { row: CashierSlipReservation; status: HoldStatus; now: number; onUpdate: (row: CashierSlipReservation) => void; onDelete: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [viewing, setViewing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const approvalDialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
   const approvalRevision = useRef<string | null>(null);
   const due = new Date(row.paymentDueUtc);
   const remaining = Math.max(0, Math.floor((due.getTime() - now) / 60_000));
@@ -212,6 +216,7 @@ function SlipCard({ row, status, now, onUpdate }: { row: CashierSlipReservation;
   const active = status === "awaiting_slip" || status === "ready";
 
   async function run(action: () => Promise<void>) {
+    if (busy) return;
     setBusy(true);
     setError("");
     try { await action(); }
@@ -299,22 +304,46 @@ function SlipCard({ row, status, now, onUpdate }: { row: CashierSlipReservation;
           </div>
         </div>
       )}
-      {row.slipRevision && (
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy} className={`${actionStyle} inline-flex items-center gap-2 hover:bg-slate-50`}
+          onClick={() => setViewing(true)}>
+          <Eye size={15} aria-hidden="true" /> View
+        </button>
+        {row.slipRevision && (
           <button type="button" disabled={busy} className={`${actionStyle} inline-flex items-center gap-2 hover:bg-slate-50`} onClick={() => void download()}>
             <Download size={15} aria-hidden="true" /> Download slip
           </button>
-          {status === "ready" && (
-            <button type="button" disabled={busy || !!file} className={`${actionStyle} border-amber-700 bg-amber-700 text-white`}
-              onClick={openApproval}>
-              Approve booking
-            </button>
-          )}
-        </div>
-      )}
+        )}
+        {row.slipRevision && status === "ready" && (
+          <button type="button" disabled={busy || !!file} className={`${actionStyle} border-amber-700 bg-amber-700 text-white`}
+            onClick={openApproval}>
+            Approve booking
+          </button>
+        )}
+        {status === "awaiting_slip" && (
+          <button type="button" disabled={busy} className={`${actionStyle} inline-flex items-center gap-2 border-red-200 text-red-700 hover:bg-red-50`}
+            onClick={() => { setError(""); deleteDialog.current?.showModal(); }}>
+            <Trash2 size={15} aria-hidden="true" /> Delete hold
+          </button>
+        )}
+      </div>
       {status === "approved" && <p className="mt-2 text-sm text-gray-600">{row.smsSent ? "Confirmation SMS sent." : "Booking confirmed. SMS delivery could not be confirmed."}</p>}
       {busy && <p role="status" className="mt-2 text-sm text-gray-600">Working…</p>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+      {viewing && <ViewSlipDialog row={row} status={statusLabels[status]}
+        deadline={deadlineFormat.format(due)} onClose={() => setViewing(false)} />}
+      <dialog ref={deleteDialog} aria-labelledby={`delete-hold-${row.reference}`} onCancel={event => { if (busy) event.preventDefault(); }}
+        className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md overflow-auto rounded-2xl border border-gray-200 bg-white p-5 text-gray-900 shadow-2xl backdrop:bg-slate-900/60 sm:p-6">
+        <h4 id={`delete-hold-${row.reference}`} className="text-lg font-semibold">Delete this payment slip hold?</h4>
+        <p className="mt-2 text-sm text-gray-600">This removes the reservation for {row.customerName} and releases all {row.slotCount} held slots for other bookings.</p>
+        {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+        {busy && <p role="status" className="mt-3 text-sm text-gray-600">Deleting hold…</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" autoFocus disabled={busy} className={actionStyle} onClick={() => deleteDialog.current?.close()}>Cancel</button>
+          <button type="button" disabled={busy || status !== "awaiting_slip"} className={`${actionStyle} border-red-700 bg-red-700 text-white hover:bg-red-800`}
+            onClick={() => void run(async () => { await deleteCashierSlip(row.reference); onDelete(); })}>Delete hold</button>
+        </div>
+      </dialog>
       <dialog ref={approvalDialog} aria-labelledby={`approve-slip-${row.reference}`}
         className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md overflow-auto rounded-2xl border border-gray-200 bg-white p-0 text-gray-900 shadow-2xl backdrop:bg-slate-900/60">
         <div className="p-5 sm:p-6">

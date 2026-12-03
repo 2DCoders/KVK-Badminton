@@ -55,6 +55,7 @@ function fixture(responses) {
   const axios = {
     get: async (...args) => { calls.push(['GET', ...args]); return { data: responses.shift() }; },
     post: async (...args) => { calls.push(['POST', ...args]); return { data: responses.shift() }; },
+    put: async (...args) => { calls.push(['PUT', ...args]); return { data: responses.shift() }; },
     delete: async (...args) => { calls.push(['DELETE', ...args]); return { data: responses.shift() }; },
     isAxiosError: () => false,
   };
@@ -94,6 +95,37 @@ test('staff can hold slots, upload their slip, then approve its stored revision'
   assert.equal(approved.smsSent, true);
   assert.ok(calls.every(call => call[3].headers.Authorization === 'Bearer staff-token'));
 });
+test('editing a slip hold loads its sessions, reviews pricing, and saves with staff authentication', async () => {
+  const slots = [{ slotId: 'slot', date: '2027-01-01', courtId: 'court' }];
+  const updated = { reference: 'ref/id', customerName: 'Updated customer', finalAmount: 1400, status: 'awaiting_slip' };
+  const { api, calls } = fixture([{ slots }, { finalAmount: 1400 }, updated]);
+  const signal = new AbortController().signal;
+  assert.deepEqual(await api.getCashierSlipDetails('ref/id', signal), { slots });
+  assert.equal(calls[0][2].signal, signal);
+  const requested = slots.map(({ slotId, date }) => ({ slotId, date }));
+  const quote = await api.quoteCashierSlipEdit('ref/id', requested);
+  const request = { customerName: 'Updated customer', phoneNumber: '0771234567', slots: requested, expectedAmount: quote.finalAmount };
+  assert.deepEqual(await api.updateCashierSlip('ref/id', request), updated);
+  assert.equal(calls[0][1], 'https://arena.test/api/member-badminton-bookings/cashier-slips/ref%2Fid');
+  assert.equal(calls[0][2].headers.Authorization, 'Bearer staff-token');
+  assert.equal(calls[1][0], 'POST');
+  assert.equal(calls[1][1], `${calls[0][1]}/quote`);
+  assert.deepEqual(calls[1][2], requested);
+  assert.equal(calls[1][3].headers.Authorization, 'Bearer staff-token');
+  assert.equal(calls[2][0], 'PUT');
+  assert.equal(calls[2][1], calls[0][1]);
+  assert.deepEqual(calls[2][2], request);
+  assert.equal(calls[2][3].headers.Authorization, 'Bearer staff-token');
+});
+
+test('deleting a payment slip hold uses the dedicated authenticated reservation endpoint', async () => {
+  const { api, calls } = fixture([{ succeeded: true }]);
+  await api.deleteCashierSlip('ref/id');
+  assert.equal(calls[0][0], 'DELETE');
+  assert.equal(calls[0][1], 'https://arena.test/api/member-badminton-bookings/cashier-slips/ref%2Fid');
+  assert.equal(calls[0][2].headers.Authorization, 'Bearer staff-token');
+});
+
 test('reserve rechecks availability and does not hold conflicting sessions', async () => {
   const { api, calls } = fixture([{ isAvailable: false }]);
   const result = await api.checkAndHoldMemberBooking(schedule);

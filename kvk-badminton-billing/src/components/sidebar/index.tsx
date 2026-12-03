@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Calendar,
   CalendarClock,
+  ClipboardList,
   CheckSquare,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -79,6 +80,13 @@ export default function Sidebar({ isOpen, isMobile, onClose }: SidebarProps) {
       label: 'Bookings',
       icon: Calendar,
       path: '/bookings',
+      submenu: null,
+    },
+    {
+      id: 'booking-details',
+      label: 'Booking Details',
+      icon: ClipboardList,
+      path: '/booking-details',
       submenu: null,
     },
     {

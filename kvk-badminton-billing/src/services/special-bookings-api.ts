@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getEnv } from "@/env";
+import type { ReceiptSlot, SavedReceiptDetails } from "./booking-receipt";
 
 export type MemberCourt = { id: string; name: string };
 export type MemberSlot = { courtId: string; slotId: string; startTime: string; endTime: string; price: number };
@@ -17,7 +18,20 @@ export type CashierPricing = {
 };
 export type AvailabilityQuote = { isAvailable: boolean; originalAmount: number; endDate: string; bookingCount: number; pricing?: CashierPricing; unavailableSchedules: { courtId?: string; date: string; slotId: string; slotName: string; message: string }[] };
 export type BookingHold = { holdToken: string; expiresInSeconds: number; originalAmount: number; endDate: string; bookingCount: number; pricing?: CashierPricing };
-export type BookingConfirmation = { succeeded: boolean; finalAmount: number; bookings: { bookingNumber: string; bookingDate: string; bookingAmount: number }[] };
+export type BookingConfirmation = {
+  succeeded: boolean;
+  finalAmount: number;
+  pricing?: CashierPricing;
+  bookings: {
+    bookingNumber: string;
+    bookingDate: string;
+    bookingAmount: number;
+    courtName: string;
+    slotStartTime: string;
+    slotEndTime: string;
+    notes?: string | null;
+  }[];
+};
 const auth = () => {
   const cashier = JSON.parse(localStorage.getItem("cashier") || "null");
   return { headers: { Authorization: `Bearer ${cashier?.token ?? ""}` } };
@@ -28,7 +42,7 @@ export async function getCashierBookingSetup(signal?: AbortSignal) {
     return (await axios.get<BookingSetup>(endpoint("cashier-setup"), { ...auth(), signal })).data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 403) {
-      throw new Error("Sign in again with a staff account assigned to Badminton to access Special Bookings.");
+      throw new Error("Sign in again with a staff account assigned to Badminton to access Special Bookings.", { cause: error });
     }
     throw error;
   }
@@ -68,6 +82,61 @@ export type CashierSlipReservation = {
   status: "awaiting_slip" | "ready" | "expired" | "approved";
 };
 
+export type CashierReceiptSummary = {
+  reference: string;
+  customerName: string;
+  paymentType: number;
+  paidAt: string;
+  slotCount: number;
+  totalPaid: number;
+};
+type CashierReceiptDetails = SavedReceiptDetails & Pick<CashierReceiptSummary, "customerName" | "paymentType"> & {
+  slots: ReceiptSlot[];
+};
+export async function getCashierReceipts(search: string, page: number, signal: AbortSignal) {
+  return (await axios.get<{ receipts: CashierReceiptSummary[]; hasMore: boolean }>(endpoint("cashier-receipts"),
+    { ...auth(), params: { search, page }, signal })).data;
+}
+export async function getCashierReceipt(reference: string) {
+  return (await axios.get<CashierReceiptDetails>(endpoint(`cashier-receipts/${encodeURIComponent(reference)}`), auth())).data;
+}
+
+export type BookingDetailsFilters = { search: string; from: string; to: string; status: string; type: string };
+export type BookingDetailsRow = {
+  id: string;
+  customerName: string;
+  phoneNumber: string;
+  firstDate: string;
+  lastDate: string;
+  slotCount: number;
+  amount: number;
+  status: number | null;
+  isSpecial: boolean;
+  canPrint: boolean;
+};
+export type BookingDetailsPageResult = {
+  bookings: BookingDetailsRow[];
+  page?: number;
+  totalPages?: number;
+  totalBookings?: number;
+  hasMore?: boolean;
+};
+export type BookingDetails = Omit<CashierReceiptDetails, "slots"> & {
+  phoneNumber: string;
+  canPrint: boolean;
+  slots: (ReceiptSlot & { status: number; createdAt?: string })[];
+};
+export async function listBookingDetails(filters: BookingDetailsFilters, page: number, signal: AbortSignal) {
+  const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
+  params.set("page", String(page));
+  params.set("pageSize", "20");
+  return (await axios.get<BookingDetailsPageResult>(endpoint("booking-details"),
+    { ...auth(), params, signal })).data;
+}
+export async function getBookingDetails(id: string, signal: AbortSignal) {
+  return (await axios.get<BookingDetails>(endpoint(`booking-details/${encodeURIComponent(id)}`), { ...auth(), signal })).data;
+}
+
 export async function holdCashierSlip(request: CashierCustomerRequest) {
   return (await axios.post<CashierSlipReservation>(endpoint("cashier-slips"), request, auth())).data;
 }
@@ -78,6 +147,23 @@ export async function holdRegularCashierSlip(request: {
 }
 export async function getCashierSlips(signal?: AbortSignal) {
   return (await axios.get<CashierSlipReservation[]>(endpoint("cashier-slips"), { ...auth(), signal })).data;
+}
+export type CashierSlipSlot = { slotId: string; date: string; courtId: string };
+export type CashierSlipEditRequest = {
+  customerName: string; phoneNumber: string; slots: Pick<CashierSlipSlot, "slotId" | "date">[]; expectedAmount: number;
+};
+export async function getCashierSlipDetails(reference: string, signal?: AbortSignal) {
+  return (await axios.get<{ slots: (CashierSlipSlot & { courtName?: string; startTime?: string; endTime?: string })[] }>(
+    endpoint(`cashier-slips/${encodeURIComponent(reference)}`), { ...auth(), signal })).data;
+}
+export async function quoteCashierSlipEdit(reference: string, slots: CashierSlipEditRequest["slots"]) {
+  return (await axios.post<{ finalAmount: number }>(endpoint(`cashier-slips/${encodeURIComponent(reference)}/quote`), slots, auth())).data;
+}
+export async function updateCashierSlip(reference: string, request: CashierSlipEditRequest) {
+  return (await axios.put<CashierSlipReservation>(endpoint(`cashier-slips/${encodeURIComponent(reference)}`), request, auth())).data;
+}
+export async function deleteCashierSlip(reference: string) {
+  await axios.delete(endpoint(`cashier-slips/${encodeURIComponent(reference)}`), auth());
 }
 export async function uploadCashierSlip(reference: string, file: File) {
   const form = new FormData();

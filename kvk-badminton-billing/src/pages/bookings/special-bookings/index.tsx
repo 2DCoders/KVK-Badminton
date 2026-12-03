@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { ArrowRight, CalendarDays, Check, Clock3, FileCheck, Info, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import Alert from "@/components/ui/alert";
+import BookingReceiptViewer from "@/components/booking-receipt-viewer";
+import { createBookingReceipt } from "@/services/booking-receipt";
 import { getEnv } from "@/env";
 import { getCashierBookingSetup, checkMemberBooking, checkAndHoldMemberBooking, quoteCashierBooking,
   releaseMemberHold, confirmCashierBooking, holdCashierSlip, bookingError,
@@ -13,6 +15,7 @@ const formatSlotTime = (start: string, end: string) => `${slotTime(start)} - ${s
 const displayPrice = (amount: number) => `Rs. ${amount.toLocaleString("en-LK", { maximumFractionDigits: 2 })}`;
 const PAYMENT_TYPE = { cash: 1, card: 2 } as const;
 type PaymentMethod = keyof typeof PAYMENT_TYPE | "slip";
+type ConfirmedReceipt = { confirmation: BookingConfirmation; customer: string; payment: string };
 
 export default function SpecialBookingsPage() {
   const navigate = useNavigate();
@@ -37,7 +40,8 @@ export default function SpecialBookingsPage() {
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
-  const [receipt, setReceipt] = useState<BookingConfirmation | null>(null);
+  const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
+  const [receiptPdf, setReceiptPdf] = useState<{ pdf: Blob; filename: string } | null>(null);
   const [pageAlert, setPageAlert] = useState<{ visible: boolean; variant?: "success" | "error" | "warning" | "info"; title?: string; description?: string }>({ visible: false });
   const lock = useRef(false);
   const holdRef = useRef<BookingHold | null>(null);
@@ -174,10 +178,22 @@ export default function SpecialBookingsPage() {
       }
       const result = await confirmCashierBooking({ ...request, paymentType: PAYMENT_TYPE[paymentMethod] });
       if (!result.succeeded || !result.bookings?.length) throw new Error("Booking has not been confirmed. Retry the same reservation.");
-      holdRef.current = null; setHold(null); setShowAvailabilityModal(false); setReceipt(result);
+      const confirmedReceipt = { confirmation: result, customer: request.customerName, payment: paymentMethod === "cash" ? "Cash" : "Card" };
+      holdRef.current = null; setHold(null); setShowAvailabilityModal(false); setReceipt(confirmedReceipt);
       setAvailabilityResult(null); setCouponQuote(null); setAppliedCoupon(""); setCouponCode("");
       setPageAlert({ visible: true, variant: "success", title: "Special booking confirmed", description: `${result.bookings.length} sessions confirmed.${pricing?.isPromotion ? " Promotion applied." : ""} Total: Rs. ${result.finalAmount.toLocaleString()}. Paid by ${paymentMethod === "cash" ? "Cash" : "Card"}.` });
+      openReceipt(confirmedReceipt);
     });
+  }
+
+  function openReceipt({ confirmation, customer, payment }: ConfirmedReceipt) {
+    try {
+      const receiptSlots = confirmation.bookings.map(booking => ({ ...booking, slotDate: booking.bookingDate }));
+      const { doc, filename } = createBookingReceipt(customer, payment, receiptSlots, confirmation.pricing);
+      setReceiptPdf({ pdf: doc.output("blob"), filename });
+    } catch {
+      setPageAlert({ visible: true, variant: "warning", title: "Booking confirmed", description: "Unable to open the receipt." });
+    }
   }
 
   return (
@@ -235,7 +251,8 @@ export default function SpecialBookingsPage() {
           ALERT
       ================================================== */}
 
-      {receipt && <details className="mb-6 rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-700"><summary className="cursor-pointer font-medium">Confirmed booking references</summary>{receipt.bookings.map(booking => <p key={booking.bookingNumber} className="mt-2 break-all">{booking.bookingDate} ? {booking.bookingNumber} ? Rs. {booking.bookingAmount.toLocaleString()}</p>)}</details>}
+      {receipt && <button type="button" className="mb-6 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold" onClick={() => openReceipt(receipt)}>Open receipt</button>}
+      {receiptPdf && <BookingReceiptViewer {...receiptPdf} onClose={() => setReceiptPdf(null)} />}
 
       {/* =================================================
           FORM
