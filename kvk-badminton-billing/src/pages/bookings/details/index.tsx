@@ -21,6 +21,10 @@ const statusColors: Record<number, string> = {
 const emptyFilters: BookingDetailsFilters = { search: "", from: "", to: "", status: "", type: "" };
 const money = new Intl.NumberFormat("en-LK", { style: "currency", currency: "LKR" });
 const slotDateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const createdAtFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Colombo", day: "numeric", month: "short", year: "numeric",
+  hour: "numeric", minute: "2-digit", hour12: true,
+});
 const slotDayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 const field = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-slate-500";
 const button = "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40";
@@ -146,9 +150,13 @@ export default function BookingDetailsPage() {
                   <td className="px-4 py-3">{row.slotCount}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{money.format(row.amount)}</td>
                   <td className="whitespace-nowrap px-4 py-3">
-                    <button type="button" className={`mr-2 ${button}`} disabled={opening} onClick={() => void open(row, false)}>View</button>
-                    <button type="button" className={button} disabled={opening || !row.canPrint}
-                      onClick={() => void open(row, true)}><Printer size={16} aria-hidden="true" /> Print receipt</button>
+                    <div className="flex items-stretch gap-2">
+                      <button type="button" className={button} disabled={opening} onClick={() => void open(row, false)}>View</button>
+                      <button type="button" className={button} disabled={opening || !row.canPrint} onClick={() => void open(row, true)}>
+                        <Printer size={16} aria-hidden="true" />
+                        Print receipt
+                      </button>
+                    </div>
                   </td>
                 </tr>)}
               </tbody>
@@ -178,6 +186,12 @@ export default function BookingDetailsPage() {
 function DetailsDialog({ booking, onClose }: { booking: BookingDetails; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const total = booking.slots.reduce((sum, slot) => sum + slot.bookingAmount, 0);
+  const createdAt = Math.min(...booking.slots.flatMap(({ createdAt }) => {
+    if (!createdAt) return [];
+    // Audit timestamps without an offset are stored in Sri Lanka time.
+    const timestamp = Date.parse(/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(createdAt) ? `${createdAt}+05:30` : createdAt);
+    return Number.isFinite(timestamp) ? [timestamp] : [];
+  }));
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   return (
@@ -186,10 +200,17 @@ function DetailsDialog({ booking, onClose }: { booking: BookingDetails; onClose:
       <div className="flex max-h-[90dvh] flex-col">
         <header className="shrink-0 border-b border-slate-200 p-4 sm:p-5">
           <div className="flex items-start justify-between gap-4">
-            <h2 id="booking-details-title" className="text-xl font-bold text-slate-900">Booking details</h2>
+            <div>
+              <h2 id="booking-details-title" className="text-xl font-bold text-slate-900">Booking details</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {Number.isFinite(createdAt) ? (
+                  <>Created on <time dateTime={new Date(createdAt).toISOString()}>{createdAtFormat.format(createdAt)}</time></>
+                ) : "Creation date unavailable"}
+              </p>
+            </div>
             <button type="button" autoFocus className={button} onClick={() => dialog.current?.close()}>Close</button>
           </div>
-          <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-4 [&_dd]:mt-0.5 [&_dd]:font-semibold [&_dt]:text-slate-600">
+          <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-4 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-4 [&_dd]:mt-0.5 [&_dd]:font-semibold [&_dt]:text-slate-600">
             <div><dt>Customer</dt><dd>{booking.customerName}</dd></div>
             <div><dt>Phone</dt><dd>{booking.phoneNumber}</dd></div>
             <div><dt>Payment method</dt><dd>{paymentMethods[booking.paymentType] ?? "Unavailable"}</dd></div>

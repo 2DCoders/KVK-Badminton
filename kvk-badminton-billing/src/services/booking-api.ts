@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getEnv } from "@/env";
+import type { CashierPricing } from "./special-bookings-api";
 
 const { API_URL } = getEnv();
 const BOOKING_API_URL = `${API_URL}badminton/bookings/`;
@@ -13,9 +14,12 @@ const getToken = () => {
   return cashier ? cashier.token : null;
 };
 
-export const bookingSlots = async (bookingData: any) => {
+export const bookingSlots = async (bookingData: {
+    bookings: { courtId: string; courtSlotId: string; bookingDate: string }[];
+}) => {
     try {
-        const response = await axios.post(`${BOOKING_API_URL}multi-hold`, bookingData, {
+        const response = await axios.post<{ additionalData: { response: { holdId: string }[]; pricing: CashierPricing } }>(
+            `${BOOKING_API_URL}cashier/multi-hold`, bookingData, {
             headers: {
                 Authorization: `Bearer ${getToken()}`,
             },

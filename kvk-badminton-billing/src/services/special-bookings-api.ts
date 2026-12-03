@@ -124,7 +124,7 @@ export type BookingDetailsPageResult = {
 export type BookingDetails = Omit<CashierReceiptDetails, "slots"> & {
   phoneNumber: string;
   canPrint: boolean;
-  slots: (ReceiptSlot & { status: number })[];
+  slots: (ReceiptSlot & { status: number; createdAt?: string })[];
 };
 export async function listBookingDetails(filters: BookingDetailsFilters, page: number, signal: AbortSignal) {
   const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
